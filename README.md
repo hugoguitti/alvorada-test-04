@@ -6,7 +6,6 @@ An expense ledger for a fixed group of fictional participants. The web interface
 | --- | --- |
 | Focus | Architecture and testing of a full-stack TypeScript application, with an emphasis on expense splitting and reversal rules. |
 | Stack | NestJS with Express for the API. Next.js, React, and Material UI for the web interface. |
-| Time spent | 4 hours |
 | Video | [Presentation](https://www.youtube.com/watch?v=gSuYzOFHkqc) |
 
 ## Installation and setup

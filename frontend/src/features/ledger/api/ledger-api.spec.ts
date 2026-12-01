@@ -4,6 +4,181 @@ import type { ExpenseInput, Ledger } from "./ledger-api";
 const fetchMock = vi.fn<typeof fetch>();
 const apiUrl = "https://expenses.test";
 
+function validLedger(): Ledger {
+  return {
+    participants: [{ id: "A", name: "Alex" }],
+    expenses: [
+      {
+        id: "E1",
+        payerId: "A",
+        amountInCents: 101,
+        shares: [{ participantId: "A", amountInCents: 101 }],
+        status: "active",
+      },
+    ],
+    balances: [{ participantId: "A", balanceInCents: 0 }],
+  };
+}
+
+type InvalidLedgerCase = {
+  name: string;
+  build: (ledger: Ledger) => unknown;
+};
+
+const invalidLedgerCases: InvalidLedgerCase[] = [
+  { name: "a null response", build: () => null },
+  { name: "an array response", build: () => [] },
+  {
+    name: "an empty participant list",
+    build: (ledger) => ({ ...ledger, participants: [] }),
+  },
+  {
+    name: "a non-array participant list",
+    build: (ledger) => ({ ...ledger, participants: "A" }),
+  },
+  {
+    name: "an invalid participant entry",
+    build: (ledger) => ({ ...ledger, participants: [...ledger.participants, null] }),
+  },
+  {
+    name: "a participant with an empty ID",
+    build: (ledger) => ({
+      ...ledger,
+      participants: [{ id: "", name: "Alex" }],
+    }),
+  },
+  {
+    name: "a participant with a non-string name",
+    build: (ledger) => ({
+      ...ledger,
+      participants: [{ id: "A", name: 42 }],
+    }),
+  },
+  {
+    name: "a non-array expense list",
+    build: (ledger) => ({ ...ledger, expenses: "E1" }),
+  },
+  {
+    name: "an invalid expense entry",
+    build: (ledger) => ({ ...ledger, expenses: [...ledger.expenses, null] }),
+  },
+  {
+    name: "an expense with an empty ID",
+    build: (ledger) => ({
+      ...ledger,
+      expenses: [{ ...ledger.expenses[0], id: "" }],
+    }),
+  },
+  {
+    name: "an expense with an empty payer ID",
+    build: (ledger) => ({
+      ...ledger,
+      expenses: [{ ...ledger.expenses[0], payerId: "" }],
+    }),
+  },
+  {
+    name: "an expense with a non-safe amount",
+    build: (ledger) => ({
+      ...ledger,
+      expenses: [
+        { ...ledger.expenses[0], amountInCents: Number.MAX_SAFE_INTEGER + 1 },
+      ],
+    }),
+  },
+  {
+    name: "an expense with a zero amount",
+    build: (ledger) => ({
+      ...ledger,
+      expenses: [{ ...ledger.expenses[0], amountInCents: 0 }],
+    }),
+  },
+  {
+    name: "an expense with a non-array share list",
+    build: (ledger) => ({
+      ...ledger,
+      expenses: [{ ...ledger.expenses[0], shares: "A" }],
+    }),
+  },
+  {
+    name: "an expense with no shares",
+    build: (ledger) => ({
+      ...ledger,
+      expenses: [{ ...ledger.expenses[0], shares: [] }],
+    }),
+  },
+  {
+    name: "an expense with an invalid share entry",
+    build: (ledger) => ({
+      ...ledger,
+      expenses: [
+        {
+          ...ledger.expenses[0],
+          shares: [...ledger.expenses[0].shares, null],
+        },
+      ],
+    }),
+  },
+  {
+    name: "a share with an empty participant ID",
+    build: (ledger) => ({
+      ...ledger,
+      expenses: [
+        {
+          ...ledger.expenses[0],
+          shares: [{ participantId: "", amountInCents: 101 }],
+        },
+      ],
+    }),
+  },
+  {
+    name: "a share with a negative amount",
+    build: (ledger) => ({
+      ...ledger,
+      expenses: [
+        {
+          ...ledger.expenses[0],
+          shares: [{ participantId: "A", amountInCents: -1 }],
+        },
+      ],
+    }),
+  },
+  {
+    name: "an expense with an unknown status",
+    build: (ledger) => ({
+      ...ledger,
+      expenses: [{ ...ledger.expenses[0], status: "pending" }],
+    }),
+  },
+  {
+    name: "a non-array balance list",
+    build: (ledger) => ({ ...ledger, balances: "A" }),
+  },
+  {
+    name: "an empty balance list",
+    build: (ledger) => ({ ...ledger, balances: [] }),
+  },
+  {
+    name: "an invalid balance entry",
+    build: (ledger) => ({ ...ledger, balances: [...ledger.balances, null] }),
+  },
+  {
+    name: "a balance with an empty participant ID",
+    build: (ledger) => ({
+      ...ledger,
+      balances: [{ participantId: "", balanceInCents: 0 }],
+    }),
+  },
+  {
+    name: "a balance with a non-safe integer",
+    build: (ledger) => ({
+      ...ledger,
+      balances: [
+        { participantId: "A", balanceInCents: Number.MAX_SAFE_INTEGER + 1 },
+      ],
+    }),
+  },
+];
+
 async function loadApi(baseUrl = apiUrl) {
   vi.stubEnv("NEXT_PUBLIC_API_URL", baseUrl);
   vi.resetModules();
@@ -24,6 +199,7 @@ describe("ledger API client", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
@@ -39,10 +215,14 @@ describe("ledger API client", () => {
     fetchMock.mockResolvedValueOnce(Response.json(ledger));
 
     await expect(getLedger(signal)).resolves.toEqual(ledger);
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`${apiUrl}/ledger`, {
-      cache: "no-store",
-      signal,
-    });
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      `${apiUrl}/ledger`,
+      expect.objectContaining({
+        cache: "no-store",
+        signal: expect.any(AbortSignal),
+      }),
+    );
+    expect(fetchMock.mock.calls[0]?.[1]?.signal).not.toBe(signal);
   });
 
   it("posts JSON to the configured API and returns the recorded expense", async () => {
@@ -68,6 +248,7 @@ describe("ledger API client", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input),
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -83,7 +264,11 @@ describe("ledger API client", () => {
     });
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
       `${apiUrl}/expenses/%20TRIP-01_2%20/reversal`,
-      { cache: "no-store", method: "POST" },
+      {
+        cache: "no-store",
+        method: "POST",
+        signal: expect.any(AbortSignal),
+      },
     );
   });
 
@@ -111,6 +296,117 @@ describe("ledger API client", () => {
       await expect(getLedger()).rejects.toThrow(
         "Could not connect to the expense API.",
       );
+    });
+
+    it("rejects a successful response that does not match the ledger contract", async () => {
+      const { getLedger } = await loadApi();
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ participants: [], expenses: [] }),
+      );
+
+      await expect(getLedger()).rejects.toThrow(
+        "The expense API returned an invalid response.",
+      );
+    });
+
+    it("fails a request that exceeds the response timeout", async () => {
+      vi.useFakeTimers();
+      const { getLedger, REQUEST_TIMEOUT_MS } = await loadApi();
+      fetchMock.mockImplementationOnce((_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(init.signal?.reason);
+          });
+        }),
+      );
+
+      const pendingRequest = getLedger();
+      const timedOut = expect(pendingRequest).rejects.toThrow(
+        "The expense API did not respond in time.",
+      );
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+
+      await timedOut;
+    });
+
+    it.each(invalidLedgerCases)(
+      "rejects $name",
+      async ({ build }) => {
+        const { getLedger } = await loadApi();
+        fetchMock.mockResolvedValueOnce(Response.json(build(validLedger())));
+
+        await expect(getLedger()).rejects.toThrow(
+          "The expense API returned an invalid response.",
+        );
+      },
+    );
+
+    it("rejects a successful response with invalid JSON", async () => {
+      const { getLedger } = await loadApi();
+      fetchMock.mockResolvedValueOnce(new Response("not-json"));
+
+      await expect(getLedger()).rejects.toThrow(
+        "The expense API returned an invalid response.",
+      );
+    });
+
+    it.each([null, [], {}, { status: "unknown" }, { status: 1 }])(
+      "rejects an invalid reversal response: %j",
+      async (body) => {
+        const { reverseExpense } = await loadApi();
+        fetchMock.mockResolvedValueOnce(Response.json(body));
+
+        await expect(reverseExpense("E1")).rejects.toThrow(
+          "The expense API returned an invalid response.",
+        );
+      },
+    );
+
+    it("aborts a pending request when its parent signal is aborted", async () => {
+      const controller = new AbortController();
+      const { getLedger } = await loadApi();
+      let observeAbort!: () => void;
+      const aborted = new Promise<void>((resolve) => {
+        observeAbort = resolve;
+      });
+      fetchMock.mockImplementationOnce((_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            observeAbort();
+            reject(init.signal?.reason);
+          });
+        }),
+      );
+
+      const pendingRequest = getLedger(controller.signal);
+      controller.abort();
+
+      await aborted;
+      await expect(pendingRequest).rejects.toBeDefined();
+    });
+
+    it("honors a parent signal that was already aborted", async () => {
+      const controller = new AbortController();
+      controller.abort();
+      const { getLedger } = await loadApi();
+      fetchMock.mockImplementationOnce((_input, init) => {
+        if (init?.signal?.aborted) return Promise.reject(init.signal.reason);
+        return new Promise<Response>(() => undefined);
+      });
+
+      await expect(getLedger(controller.signal)).rejects.toBeDefined();
+    });
+
+    it("cleans up the timeout after a successful response", async () => {
+      vi.useFakeTimers();
+      const { getLedger, REQUEST_TIMEOUT_MS } = await loadApi();
+      fetchMock.mockResolvedValueOnce(Response.json(validLedger()));
+
+      await expect(getLedger()).resolves.toEqual(validLedger());
+      const requestSignal = fetchMock.mock.calls[0]?.[1]?.signal;
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+
+      expect(requestSignal?.aborted).toBe(false);
     });
 
     it.each([
