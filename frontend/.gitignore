@@ -3,6 +3,7 @@
 /playwright-report/
 /test-results/
 /reports/
+/.stryker-tmp/
 next-env.d.ts
 *.tsbuildinfo
 .env*

@@ -5,6 +5,7 @@
     "configFile": "vitest.config.mts"
   },
   "coverageAnalysis": "perTest",
+  "cleanTempDir": "always",
   "mutate": [
     "src/features/ledger/helpers/money.ts",
     "src/features/ledger/api/ledger-api.ts"

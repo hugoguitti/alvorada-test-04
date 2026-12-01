@@ -32,7 +32,7 @@ cp -n frontend/.env.example frontend/.env
 docker compose up -d --build
 ```
 
-The `cp -n` commands create the environment files without overwriting existing ones. The Dockerfiles pin Node.js `26.13.1` and npm `11.20.0`, install dependencies inside Docker, and keep Node.js and npm out of the host requirements. The dependency jobs populate the host `node_modules` directories for editor and test tooling. The `.dockerignore` files keep dependencies, build output, reports, and logs out of the image build context.
+The `cp -n` commands create the environment files without overwriting existing ones. The Dockerfiles pin Node.js `26.13.1` and npm `11.20.0`, and install dependencies inside each image. The `.dockerignore` files keep dependencies, build output, reports, and logs out of the image build context.
 
 ## Running the Project
 
@@ -64,7 +64,7 @@ Compose mounts the `.env` files read-only into the matching containers. Restart 
 
 ## Tests
 
-Run the tests after the Docker stack is running. The default Compose stack starts the application, the dependency-sync jobs, and an idle Playwright container. The `tests` profile is separate because `backend-test` and `frontend-test` are auxiliary images with the source code and development dependencies needed for automated checks.
+Run the tests after the Docker stack is running. The default Compose stack starts the application and an idle Playwright container. The `tests` profile is separate because `backend-test` and `frontend-test` are auxiliary images with the source code and development dependencies needed for automated checks.
 
 Run the backend unit tests, backend HTTP integration tests, and frontend unit tests with:
 

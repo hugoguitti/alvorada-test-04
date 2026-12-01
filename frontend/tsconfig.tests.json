@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "incremental": false
+  },
+  "include": [
+    "src/**/*.spec.ts",
+    "src/**/*.spec.tsx",
+    "src/**/*.test.ts",
+    "src/**/*.test.tsx",
+    "tests/**/*.ts",
+    "tests/**/*.tsx",
+    "next.config.ts",
+    "vitest.config.mts",
+    "playwright.config.ts",
+    "playwright.headed.config.ts"
+  ],
+  "exclude": ["node_modules", ".next", ".stryker-tmp"]
+}

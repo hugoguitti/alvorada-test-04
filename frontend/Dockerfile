@@ -58,7 +58,7 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends procps \
   && rm -rf /var/lib/apt/lists/*
 
-COPY next.config.ts tsconfig.json vitest.config.mts stryker.config.json ./
+COPY next.config.ts tsconfig.json tsconfig.tests.json vitest.config.mts stryker.config.json ./
 COPY scripts ./scripts
 COPY src ./src
 COPY tests ./tests

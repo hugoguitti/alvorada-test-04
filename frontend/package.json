@@ -6,7 +6,7 @@
     "dev": "node --env-file-if-exists=.env scripts/next-server.mjs dev",
     "build": "next build",
     "start": "node --env-file-if-exists=.env scripts/next-server.mjs start",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tests.json",
     "test": "vitest run",
     "test:mutation": "stryker run",
     "test:e2e": "playwright test",
