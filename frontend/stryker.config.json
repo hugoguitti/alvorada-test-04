@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "vitest",
+  "vitest": {
+    "configFile": "vitest.config.mts"
+  },
+  "coverageAnalysis": "perTest",
+  "mutate": [
+    "src/features/ledger/helpers/money.ts",
+    "src/features/ledger/api/ledger-api.ts"
+  ],
+  "thresholds": {
+    "high": 95,
+    "low": 90,
+    "break": 90
+  },
+  "reporters": ["clear-text", "progress", "html", "json"]
+}

@@ -1,0 +1,17 @@
+# Dependências e artefatos gerados
+/node_modules/
+/dist/
+/.playwright-dist/
+/coverage/
+/.stryker-tmp/
+/reports/
+*.tsbuildinfo
+
+# Configuração local
+.env
+.env.*
+!.env.example
+
+# Logs e arquivos do sistema
+*.log
+.DS_Store

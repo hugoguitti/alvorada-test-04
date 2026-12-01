@@ -1,0 +1,42 @@
+{
+  "name": "alvorada-frontend",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env scripts/next-server.mjs dev",
+    "build": "next build",
+    "start": "node --env-file-if-exists=.env scripts/next-server.mjs start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:mutation": "stryker run",
+    "test:e2e": "playwright test",
+    "test:e2e:headed": "playwright test --config playwright.headed.config.ts"
+  },
+  "dependencies": {
+    "@emotion/cache": "^11.14.0",
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.0",
+    "@fontsource/roboto": "^5.2.0",
+    "@mui/material": "^9.6.0",
+    "@mui/material-nextjs": "^9.0.0",
+    "next": "^16.4.6",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/jest-dom": "^7.0.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.13",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "jsdom": "^31.0.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

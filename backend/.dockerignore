@@ -1,0 +1,7 @@
+node_modules
+dist
+.env
+.playwright-dist
+coverage
+reports
+*.log
