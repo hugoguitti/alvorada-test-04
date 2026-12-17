@@ -161,11 +161,10 @@ async function request<Result>(
     if (!response.ok) {
       const body: {
         statusCode?: number;
-        code?: string;
         message?: string | string[];
       } | null = await response.json().catch(() => null);
       const message = Array.isArray(body?.message)
-        ? body.message.join(" ")
+        ? body.message.join("\n")
         : body?.message;
       throw new Error(message || "The API could not complete the request.");
     }

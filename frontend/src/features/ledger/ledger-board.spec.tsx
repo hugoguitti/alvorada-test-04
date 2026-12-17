@@ -118,9 +118,12 @@ describe("LedgerBoard", () => {
     await user.click(beneficiary);
     await user.click(record);
 
-    expect(await form.findByRole("alert")).toHaveTextContent(
-      "Check the expense ID. Check the beneficiary list.",
-    );
+    const alert = await form.findByRole("alert");
+    expect(
+      within(alert)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Check the expense ID.", "Check the beneficiary list."]);
     expect(id).toHaveValue("E2");
     expect(amount).toHaveValue("1.01");
     expect(payer).toHaveValue("A");

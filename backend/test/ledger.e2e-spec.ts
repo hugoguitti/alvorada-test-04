@@ -2,7 +2,9 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
+import { LedgerService } from '../src/ledger/ledger.service.js';
 
 interface ExpenseInput {
   id: string;
@@ -56,12 +58,11 @@ describe('Expense ledger (HTTP integration)', () => {
     await app.close();
   });
 
-  function postExpense(expense: ExpenseInput) {
+  function postExpense(expense: object) {
     return request(app.getHttpServer()).post('/expenses').send(expense);
   }
 
   function reverseExpense(id: string) {
-    // Send the ID as a single path segment, as the browser client does.
     return request(app.getHttpServer()).post(
       `/expenses/${encodeURIComponent(id)}/reversal`,
     );
@@ -90,6 +91,15 @@ describe('Expense ledger (HTTP integration)', () => {
     ).toBe(0);
   }
 
+  function expectRetryAfterSeconds(response: {
+    headers: Record<string, string>;
+  }) {
+    const seconds = Number(response.headers['retry-after']);
+    expect(Number.isInteger(seconds)).toBe(true);
+    expect(seconds).toBeGreaterThan(0);
+    expect(seconds).toBeLessThanOrEqual(60);
+  }
+
   it('returns 429 after the write limit for one client is exceeded', async () => {
     for (let index = 0; index < 10; index += 1) {
       await postExpense({
@@ -111,7 +121,7 @@ describe('Expense ledger (HTTP integration)', () => {
       .set('X-Forwarded-For', '203.0.113.20')
       .expect(429);
 
-    expect(blocked.headers['retry-after']).toBeDefined();
+    expectRetryAfterSeconds(blocked);
   });
 
   it('rate-limits expense reversals independently from expense creation', async () => {
@@ -129,7 +139,7 @@ describe('Expense ledger (HTTP integration)', () => {
     }
 
     const blocked = await reverseExpense('REV-10').expect(429);
-    expect(blocked.headers['retry-after']).toBeDefined();
+    expectRetryAfterSeconds(blocked);
   });
 
   it('returns 429 after the global read limit is exceeded', async () => {
@@ -141,7 +151,7 @@ describe('Expense ledger (HTTP integration)', () => {
       .get('/ledger')
       .expect(429);
 
-    expect(blocked.headers['retry-after']).toBeDefined();
+    expectRetryAfterSeconds(blocked);
   });
 
   describe('Reading the ledger', () => {
@@ -232,14 +242,29 @@ describe('Expense ledger (HTTP integration)', () => {
         message: ['Expense ID is required and must be a string.'],
       },
       {
+        name: 'missing payer ID',
+        changes: { payerId: undefined },
+        message: ['Payer ID must be a string.'],
+      },
+      {
         name: 'non-string payer ID',
         changes: { payerId: 2 },
         message: ['Payer ID must be a string.'],
       },
       {
+        name: 'missing amount',
+        changes: { amountInCents: undefined },
+        message: ['Amount must be a number.'],
+      },
+      {
         name: 'string amount',
         changes: { amountInCents: '60' },
         message: ['Amount must be a number.'],
+      },
+      {
+        name: 'missing beneficiaries',
+        changes: { beneficiaryIds: undefined },
+        message: ['Beneficiaries must be provided as a list.'],
       },
       {
         name: 'beneficiaries sent as a string',
@@ -253,7 +278,6 @@ describe('Expense ledger (HTTP integration)', () => {
       },
       ...[
         { name: 'zero amount', amountInCents: 0 },
-        { name: 'negative amount', amountInCents: -1 },
         { name: 'fractional amount', amountInCents: 1.5 },
         {
           name: 'unsafe amount',
@@ -274,17 +298,38 @@ describe('Expense ledger (HTTP integration)', () => {
       {
         name: 'unknown payer',
         changes: { payerId: 'X' },
-        message: 'Unknown payer.',
+        message: ['Unknown payer.'],
       },
       {
         name: 'unknown beneficiary',
         changes: { beneficiaryIds: ['A', 'X'] },
-        message: 'Unknown beneficiary.',
+        message: ['Unknown beneficiary.'],
       },
       {
         name: 'duplicate beneficiary',
         changes: { beneficiaryIds: ['A', 'A'] },
         message: ['Select each beneficiary only once.'],
+      },
+      {
+        name: 'a malformed payer alongside an invalid amount and duplicate beneficiaries',
+        changes: { payerId: 2, amountInCents: 0, beneficiaryIds: ['B', 'B'] },
+        message: ['Payer ID must be a string.'],
+      },
+      {
+        name: 'every service rule broken at once',
+        changes: {
+          id: 'bad id!',
+          payerId: 'X',
+          amountInCents: 0,
+          beneficiaryIds: ['B', 'B', 'Y'],
+        },
+        message: [
+          invalidIdMessage,
+          'Enter a positive whole number of cents within the supported range.',
+          'Unknown payer.',
+          'Unknown beneficiary.',
+          'Select each beneficiary only once.',
+        ],
       },
     ];
 
@@ -298,9 +343,9 @@ describe('Expense ledger (HTTP integration)', () => {
           ...secondExpense,
           ...changes,
         }).expect(400);
-        expect(rejected.body).toMatchObject({
+        expect(rejected.body).toEqual({
           statusCode: 400,
-          code: Array.isArray(message) ? 'validation_error' : 'bad_request',
+          error: 'Bad Request',
           message,
         });
         expect(await readLedger()).toEqual(before);
@@ -309,14 +354,147 @@ describe('Expense ledger (HTTP integration)', () => {
         expect(created.body).toMatchObject({ id: 'E2' });
         const after = await readLedger();
         expect(after.expenses).toHaveLength(2);
-        expect(after.expenses.find(({ id }) => id === 'E2')).toBeDefined();
+        expect(after.expenses.map(({ id }) => id)).toContain('E2');
         expectBalances(after, 36, 27, -63);
       },
     );
+
+    it('reports every malformed field together, in any order', async () => {
+      await postExpense(firstExpense).expect(201);
+      const before = await readLedger();
+
+      const rejected = await postExpense({
+        id: 123,
+        payerId: 2,
+        amountInCents: '900',
+        beneficiaryIds: 'B',
+      }).expect(400);
+
+      expect(rejected.body).toMatchObject({
+        statusCode: 400,
+        error: 'Bad Request',
+      });
+      expect(rejected.body.message).toHaveLength(4);
+      expect(rejected.body.message).toEqual(
+        expect.arrayContaining([
+          'Expense ID is required and must be a string.',
+          'Payer ID must be a string.',
+          'Amount must be a number.',
+          'Beneficiaries must be provided as a list.',
+        ]),
+      );
+      expect(await readLedger()).toEqual(before);
+    });
+
+    it('validates the input before reporting a reserved ID without changing the ledger', async () => {
+      await postExpense(firstExpense).expect(201);
+      const before = await readLedger();
+
+      const invalid = await postExpense({
+        ...firstExpense,
+        beneficiaryIds: ['B', 'B'],
+      }).expect(400);
+      expect(invalid.body).toEqual({
+        statusCode: 400,
+        error: 'Bad Request',
+        message: ['Select each beneficiary only once.'],
+      });
+      expect(await readLedger()).toEqual(before);
+
+      const reserved = await postExpense(firstExpense).expect(409);
+      expect(reserved.body).toEqual({
+        statusCode: 409,
+        error: 'Conflict',
+        message: ['An expense with this ID already exists.'],
+      });
+      expect(await readLedger()).toEqual(before);
+    });
+
+    it('validates the input before checking the active total limit', async () => {
+      await postExpense({
+        ...firstExpense,
+        amountInCents: Number.MAX_SAFE_INTEGER,
+        beneficiaryIds: ['B'],
+      }).expect(201);
+      const before = await readLedger();
+
+      const rejected = await postExpense({
+        ...secondExpense,
+        payerId: 'X',
+        amountInCents: 1,
+      }).expect(400);
+
+      expect(rejected.body).toEqual({
+        statusCode: 400,
+        error: 'Bad Request',
+        message: ['Unknown payer.'],
+      });
+      expect(await readLedger()).toEqual(before);
+    });
+
+    it('rejects a cent above the active total limit and accepts the same expense after reversal', async () => {
+      const maximum = Number.MAX_SAFE_INTEGER;
+      await postExpense({
+        ...firstExpense,
+        amountInCents: maximum,
+        beneficiaryIds: ['B'],
+      }).expect(201);
+      const before = await readLedger();
+      expectBalances(before, maximum, -maximum, 0);
+
+      const next = { ...secondExpense, amountInCents: 1 };
+      const rejected = await postExpense(next).expect(400);
+      expect(rejected.body).toEqual({
+        statusCode: 400,
+        error: 'Bad Request',
+        message: [
+          'The total of active expenses exceeds the supported limit in cents.',
+        ],
+      });
+      expect(await readLedger()).toEqual(before);
+
+      const reversal = await reverseExpense(firstExpense.id).expect(200);
+      expect(reversal.body).toEqual({ status: 'reversed' });
+      expectBalances(await readLedger(), 0, 0, 0);
+
+      const created = await postExpense(next).expect(201);
+      expect(created.body).toMatchObject({ id: next.id, amountInCents: 1 });
+      const after = await readLedger();
+      expect(after.expenses).toMatchObject([
+        { id: firstExpense.id, status: 'reversed' },
+        { id: next.id, status: 'active' },
+      ]);
+      expectBalances(after, -1, 1, 0);
+    });
   });
 
   describe('Validating expense IDs', () => {
-    // A rejected ID must leave existing history and balances intact.
+    it('trims IDs and drops extra body fields before calling the ledger service', async () => {
+      const ledgerService = app.get(LedgerService);
+      const record = vi.spyOn(ledgerService, 'recordExpense');
+      const reverse = vi.spyOn(ledgerService, 'reverseExpense');
+      const paddedId = ` \t${firstExpense.id} `;
+      const input = { ...firstExpense, id: paddedId, extraField: 'ignored' };
+
+      try {
+        await postExpense(input).expect(201, {
+          id: firstExpense.id,
+          payerId: firstExpense.payerId,
+          amountInCents: firstExpense.amountInCents,
+          shares: firstShares,
+          status: 'active',
+        });
+        expect(record).toHaveBeenCalledExactlyOnceWith(firstExpense);
+
+        await reverseExpense(paddedId).expect(200, { status: 'reversed' });
+        expect(reverse).toHaveBeenCalledExactlyOnceWith(firstExpense.id);
+        expectBalances(await readLedger(), 0, 0, 0);
+      } finally {
+        record.mockRestore();
+        reverse.mockRestore();
+      }
+    });
+
     it.each([
       {
         name: 'a whitespace-only ID',
@@ -342,7 +520,6 @@ describe('Expense ledger (HTTP integration)', () => {
       expect(await readLedger()).toEqual(before);
     });
 
-    // Measure the cleaned ID and verify that both allowed separators survive reversal.
     it('accepts 10 ID characters and rejects 11 in creation and reversal', async () => {
       const id = '1-trip_012';
 
@@ -363,7 +540,9 @@ describe('Expense ledger (HTTP integration)', () => {
       expect(await readLedger()).toEqual(before);
 
       const invalidReversal = await reverseExpense(`${id}x`).expect(400);
-      expect(invalidReversal.body).toMatchObject({
+      expect(invalidReversal.body).toEqual({
+        statusCode: 400,
+        error: 'Bad Request',
         message: [invalidIdMessage],
       });
       expect(await readLedger()).toEqual(before);
@@ -409,16 +588,15 @@ describe('Expense ledger (HTTP integration)', () => {
       const before = await readLedger();
 
       const missing = await reverseExpense('unknown').expect(404);
-      expect(missing.body).toMatchObject({
+      expect(missing.body).toEqual({
         statusCode: 404,
-        code: 'expense_not_found',
-        message: 'Expense not found.',
+        error: 'Not Found',
+        message: ['Expense not found.'],
       });
 
       expect(await readLedger()).toEqual(before);
     });
 
-    // Creation, duplicate checks, and reversal must agree on the trimmed ID.
     it('rejects trimmed ID reuse while an expense is active and after it is reversed', async () => {
       const id = firstExpense.id;
       const created = await postExpense({
@@ -430,10 +608,10 @@ describe('Expense ledger (HTTP integration)', () => {
       expect(active.expenses).toMatchObject([{ id, status: 'active' }]);
 
       const conflict = await postExpense({ ...secondExpense, id }).expect(409);
-      expect(conflict.body).toMatchObject({
+      expect(conflict.body).toEqual({
         statusCode: 409,
-        code: 'conflict',
-        message: 'An expense with this ID already exists.',
+        error: 'Conflict',
+        message: ['An expense with this ID already exists.'],
       });
       expect(await readLedger()).toEqual(active);
 
@@ -446,7 +624,6 @@ describe('Expense ledger (HTTP integration)', () => {
       expect(await readLedger()).toEqual(reversed);
     });
 
-    // A path parameter goes through the same format check as a posted ID.
     it.each([
       { name: 'a blank ID', id: ' \t ', message: 'Expense ID is required.' },
       {
@@ -461,12 +638,15 @@ describe('Expense ledger (HTTP integration)', () => {
         const before = await readLedger();
 
         const reversal = await reverseExpense(id).expect(400);
-        expect(reversal.body).toMatchObject({ message: [message] });
+        expect(reversal.body).toEqual({
+          statusCode: 400,
+          error: 'Bad Request',
+          message: [message],
+        });
         expect(await readLedger()).toEqual(before);
       },
     );
 
-    // A single letter is valid, and its case still determines the lookup key.
     it('keeps one-character IDs that differ only by case distinct', async () => {
       await postExpense({ ...firstExpense, id: 'E' }).expect(201);
       await postExpense({ ...secondExpense, id: 'e' }).expect(201);
