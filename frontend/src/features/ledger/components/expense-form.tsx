@@ -2,6 +2,7 @@
 
 import {
   Alert,
+  Box,
   Button,
   Card,
   CardContent,
@@ -19,7 +20,6 @@ import { useState, type FormEvent } from "react";
 import type { ExpenseInput, Participant } from "../api/ledger-api";
 import { parseMoneyToCents } from "../helpers/money";
 
-// Match the API's ID format so users can fix invalid input before submitting.
 const expenseIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,9}$/;
 const expenseIdHint =
   "Use 1 to 10 characters (A-Z, a-z, 0-9, hyphens, or underscores). Start with a letter or digit.";
@@ -29,6 +29,21 @@ interface Props {
   disabled: boolean;
   registering: boolean;
   onRegister: (expense: ExpenseInput) => Promise<void>;
+}
+
+function ErrorAlert({ message }: { message: string }) {
+  const lines = message.split("\n");
+  if (lines.length === 1) return <Alert severity="error">{message}</Alert>;
+
+  return (
+    <Alert severity="error">
+      <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+        {lines.map((line, index) => (
+          <li key={`${index}-${line}`}>{line}</li>
+        ))}
+      </Box>
+    </Alert>
+  );
 }
 
 export function ExpenseForm({
@@ -47,7 +62,6 @@ export function ExpenseForm({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    // Check the trimmed ID so surrounding spaces behave as they do in the API.
     const id = expenseId.trim();
     if (!expenseIdPattern.test(id)) {
       setInvalidId(true);
@@ -113,7 +127,6 @@ export function ExpenseForm({
               invalidId ? `Invalid ID. ${expenseIdHint}` : expenseIdHint
             }
             slotProps={{
-              // Keep the live region mounted so assistive technology can announce changes.
               formHelperText: { "aria-live": "polite" },
             }}
             required
@@ -181,7 +194,7 @@ export function ExpenseForm({
               ))}
             </FormGroup>
           </FormControl>
-          {error && <Alert severity="error">{error}</Alert>}
+          {error && <ErrorAlert message={error} />}
           <Button type="submit" variant="contained" disabled={disabled}>
             {registering ? "Recording…" : "Record expense"}
           </Button>

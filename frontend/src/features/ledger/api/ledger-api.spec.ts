@@ -70,6 +70,13 @@ const invalidLedgerCases: InvalidLedgerCase[] = [
     }),
   },
   {
+    name: "an expense with an array ID",
+    build: (ledger) => ({
+      ...ledger,
+      expenses: [{ ...ledger.expenses[0], id: ["E1"] }],
+    }),
+  },
+  {
     name: "an expense with an empty payer ID",
     build: (ledger) => ({
       ...ledger,
@@ -225,6 +232,35 @@ describe("ledger API client", () => {
     expect(fetchMock.mock.calls[0]?.[1]?.signal).not.toBe(signal);
   });
 
+  it("loads a reversed expense with a zero-cent share", async () => {
+    const ledger: Ledger = {
+      participants: [
+        { id: "A", name: "Alex" },
+        { id: "B", name: "Ben" },
+      ],
+      expenses: [
+        {
+          id: "E1",
+          payerId: "A",
+          amountInCents: 1,
+          shares: [
+            { participantId: "A", amountInCents: 1 },
+            { participantId: "B", amountInCents: 0 },
+          ],
+          status: "reversed",
+        },
+      ],
+      balances: [
+        { participantId: "A", balanceInCents: 0 },
+        { participantId: "B", balanceInCents: 0 },
+      ],
+    };
+    const { getLedger } = await loadApi();
+    fetchMock.mockResolvedValueOnce(Response.json(ledger));
+
+    await expect(getLedger()).resolves.toEqual(ledger);
+  });
+
   it("posts JSON to the configured API and returns the recorded expense", async () => {
     const input: ExpenseInput = {
       id: "E1",
@@ -252,25 +288,23 @@ describe("ledger API client", () => {
     });
   });
 
-  it("encodes the expense ID as a single segment of the reversal URL", async () => {
-    const { reverseExpense } = await loadApi();
-    fetchMock.mockResolvedValueOnce(
-      Response.json({ status: "already_reversed" }),
-    );
+  it.each(["reversed", "already_reversed"])(
+    "encodes the expense ID as a single reversal URL segment and accepts %s",
+    async (status) => {
+      const { reverseExpense } = await loadApi();
+      fetchMock.mockResolvedValueOnce(Response.json({ status }));
 
-    // Preserve surrounding spaces in transit so the API can normalize the ID.
-    await expect(reverseExpense(" TRIP-01_2 ")).resolves.toEqual({
-      status: "already_reversed",
-    });
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-      `${apiUrl}/expenses/%20TRIP-01_2%20/reversal`,
-      {
-        cache: "no-store",
-        method: "POST",
-        signal: expect.any(AbortSignal),
-      },
-    );
-  });
+      await expect(reverseExpense(" TRIP-01_2 ")).resolves.toEqual({ status });
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        `${apiUrl}/expenses/%20TRIP-01_2%20/reversal`,
+        {
+          cache: "no-store",
+          method: "POST",
+          signal: expect.any(AbortSignal),
+        },
+      );
+    },
+  );
 
   describe("Reporting API failures", () => {
     it("reports missing API configuration before sending a request", async () => {
@@ -382,7 +416,7 @@ describe("ledger API client", () => {
       controller.abort();
 
       await aborted;
-      await expect(pendingRequest).rejects.toBeDefined();
+      await expect(pendingRequest).rejects.toMatchObject({ name: "AbortError" });
     });
 
     it("honors a parent signal that was already aborted", async () => {
@@ -394,7 +428,9 @@ describe("ledger API client", () => {
         return new Promise<Response>(() => undefined);
       });
 
-      await expect(getLedger(controller.signal)).rejects.toBeDefined();
+      await expect(getLedger(controller.signal)).rejects.toMatchObject({
+        name: "AbortError",
+      });
     });
 
     it("cleans up the timeout after a successful response", async () => {
@@ -424,7 +460,7 @@ describe("ledger API client", () => {
         body: JSON.stringify({
           message: ["Invalid payer.", "Invalid amount."],
         }),
-        message: "Invalid payer. Invalid amount.",
+        message: "Invalid payer.\nInvalid amount.",
       },
       {
         name: "an error response with no message",

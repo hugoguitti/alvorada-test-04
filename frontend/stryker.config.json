@@ -7,6 +7,7 @@
   "coverageAnalysis": "perTest",
   "cleanTempDir": "always",
   "mutate": [
+    "src/features/ledger/components/expense-form.tsx",
     "src/features/ledger/helpers/money.ts",
     "src/features/ledger/api/ledger-api.ts"
   ],

@@ -195,6 +195,43 @@ test.describe("Rejecting invalid expense registrations", () => {
   }
 });
 
+test("lists several API validation errors in one alert, one item per message", async ({
+  page,
+}) => {
+  const invalidBody = {
+    id: "bad id!",
+    payerId: "Z",
+    amountInCents: 0,
+    beneficiaryIds: ["B", "B", "Y"],
+  };
+  let apiMessages: string[] = [];
+  await page.route(
+    (url) => isApiPath(url.pathname, "/expenses"),
+    async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      const response = await route.fetch({
+        headers: {
+          ...route.request().headers(),
+          "content-type": "application/json",
+        },
+        postData: JSON.stringify(invalidBody),
+      });
+      expect(response.status()).toBe(400);
+      apiMessages = ((await response.json()) as { message: string[] }).message;
+      await route.fulfill({ response });
+    },
+  );
+
+  await fillExpense(page, "E2E-multi", "1.00", "Alex", ["Ben"]);
+  await page.getByRole("button", { name: "Record expense" }).click();
+
+  const alert = expenseForm(page).getByRole("alert");
+  await expect(alert).toHaveCount(1);
+  await expect(alert.getByRole("listitem")).toHaveCount(5);
+  await expect(alert.getByRole("listitem")).toHaveText(apiMessages);
+  await expect(expenseCard(page, "E2E-multi")).toHaveCount(0);
+});
+
 test("rejects sub-cent precision and sends $0.99 as 99 integer cents", async ({
   page,
 }) => {

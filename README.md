@@ -172,9 +172,11 @@ The balances add up to zero at every step. Chris is selected first, and Ben's sh
 
 This is a small full-stack application with two separate processes. The NestJS backend owns the in-memory ledger, validation, expense splitting, reversal rules, balance projection, and the primary rate limit. The Next.js frontend consumes the HTTP API and presents the expense form, history, splits, statuses, and participant balances.
 
-The initial architecture was defined before implementation. During development, I revised the boundary between transport validation and business rules: DTOs validate and normalize HTTP inputs, while the ledger service enforces domain invariants before recording an expense. That change caused some rework, but produced clearer responsibilities and better HTTP tests.
+DTOs validate the shape and types of HTTP inputs and normalize expense IDs. The ledger service enforces business rules before changing the ledger.
 
-The backend also applies a global exception filter so validation and domain errors use a consistent response envelope with `statusCode`, `code`, and `message`.
+HTTP integration tests cover both layers through the routes, including malformed requests, expense creation and splitting, ledger reads, reversal, and error responses. Backend unit tests also call the service directly to verify business rules and confirm that rejected operations leave the ledger unchanged.
+
+The backend uses the default NestJS HTTP error responses, which include `statusCode`, `message`, and an `error` label for validation and ledger exceptions.
 
 ## Development process and verification
 
